@@ -79,7 +79,8 @@ def register():
         role = request.form.get("role", "user")
         h = hashlib.md5(p.encode()).hexdigest()
         db = get_db()
-        db.execute(f"INSERT INTO users (username, password, role, ssn) VALUES ('{u}', '{h}', '{role}', '')")
+        # My fix
+        db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?, ?, ?, '')", (u, h, role))
         db.commit()
         return redirect("/login")
     return page('<form method="post">User <input name="username"> Password '
@@ -94,9 +95,10 @@ def login():
         p = request.form["password"]
         h = hashlib.md5(p.encode()).hexdigest()
         db = get_db()
-        query = f"SELECT * FROM users WHERE username = '{u}' AND password = '{h}'"
+        # My fix
+        query = "SELECT * FROM users WHERE username = ? AND password = ?"
         print("LOGIN ATTEMPT:", u, p)
-        user = db.execute(query).fetchone()
+        user = db.execute(query, (u, h)).fetchone()
         if user:
             session["user"] = user["username"]
             session["uid"] = user["id"]
@@ -142,8 +144,9 @@ def search():
     q = request.args.get("q", "")
     results = ""
     if q:
+        # My fix
         rows = get_db().execute(
-            f"SELECT title FROM notes WHERE title LIKE '%{q}%'").fetchall()
+            "SELECT title FROM notes WHERE title LIKE ?", (f"%{q}%",)).fetchall()
         results = "".join(f"<li>{r['title']}</li>" for r in rows)
         results = f"<p>Results for {q}:</p><ul>{results}</ul>"
     return page('<form>Search <input name="q"><button>Go</button></form>' + results)
