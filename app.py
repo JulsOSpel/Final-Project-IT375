@@ -159,7 +159,7 @@ def admin():
                    f"<td>{u['role']}</td><td>{u['ssn']}</td></tr>" for u in users)
     return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
 
-
+# My fix
 if __name__ == "__main__":
     init_db()
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000)
