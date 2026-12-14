@@ -6,9 +6,10 @@ WARNING: This application contains deliberate security flaws for teaching.
 Run it only on your own computer (localhost). Never deploy it or put real data in it.
 Your job in Track B: find the problems, fix them, and document what you did.
 """
-import hashlib
+# My fix
 import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = "secret123"
@@ -40,11 +41,10 @@ def init_db():
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
     )
-    md5 = lambda s: hashlib.md5(s.encode()).hexdigest()
     db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("admin", md5("admin123"), "admin", "000-00-0001"))
+               ("admin", generate_password_hash("admin123"), "admin", "000-00-0001"))
     db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("alice", md5("password1"), "user", "000-00-0002"))
+               ("alice", generate_password_hash("password1"), "user", "000-00-0002"))
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (2, 'Welcome', 'My first note')")
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (1, 'Admin only', 'Backup code: 7731')")
     db.commit()
@@ -77,7 +77,8 @@ def register():
         u = request.form["username"]
         p = request.form["password"]
         role = request.form.get("role", "user")
-        h = hashlib.md5(p.encode()).hexdigest()
+        #My Fix
+        h = generate_password_hash(p)
         db = get_db()
         # My fix
         db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?, ?, ?, '')", (u, h, role))
@@ -89,17 +90,16 @@ def register():
 
 
 @app.route("/login", methods=["GET", "POST"])
+# My fix
 def login():
     if request.method == "POST":
         u = request.form["username"]
         p = request.form["password"]
-        h = hashlib.md5(p.encode()).hexdigest()
         db = get_db()
-        # My fix
-        query = "SELECT * FROM users WHERE username = ? AND password = ?"
+        query = "SELECT * FROM users WHERE username = ?"
         print("LOGIN ATTEMPT:", u, p)
-        user = db.execute(query, (u, h)).fetchone()
-        if user:
+        user = db.execute(query, (u,)).fetchone()
+        if user and check_password_hash(user["password"], p):
             session["user"] = user["username"]
             session["uid"] = user["id"]
             session["role"] = user["role"]
