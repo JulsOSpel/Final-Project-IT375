@@ -8,7 +8,8 @@ Your job in Track B: find the problems, fix them, and document what you did.
 """
 # My fix
 import sqlite3
-from flask import Flask, request, session, redirect, render_template_string, g
+from flask import Flask, request, session, redirect, render_template, g
+from jinja2 import DictLoader
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
@@ -50,25 +51,84 @@ def init_db():
     db.commit()
     db.close()
 
-
-PAGE = """
+#My Fix
+TEMPLATES = {
+    "layout.html": """
 <!doctype html><title>SecureNotes</title>
 <h1>SecureNotes</h1>
 <p>{% if session.get('user') %}Logged in as {{ session['user'] }} |
 <a href="/notes">My notes</a> | <a href="/search">Search</a> |
 <a href="/admin">Admin</a> | <a href="/logout">Logout</a>
 {% else %}<a href="/login">Login</a> | <a href="/register">Register</a>{% endif %}</p><hr>
-{{ body|safe }}
-"""
+{% block content %}{% endblock %}
+""",
+    "index.html": """
+{% extends "layout.html" %}
+{% block content %}<p>Welcome to SecureNotes.</p>{% endblock %}
+""",
+    "register.html": """
+{% extends "layout.html" %}
+{% block content %}
+<form method="post">User <input name="username"> Password
+<input name="password"> <input type="hidden" name="role" value="user">
+<button>Register</button></form>
+{% endblock %}
+""",
+    "login.html": """
+{% extends "layout.html" %}
+{% block content %}
+{% if failed %}
+Login failed for {{ username }}. Query was: {{ query }}
+{% else %}
+<form method="post">User <input name="username"> Password
+<input name="password"> <button>Login</button></form>
+{% endif %}
+{% endblock %}
+""",
+    "notes.html": """
+{% extends "layout.html" %}
+{% block content %}
+<h2>My notes</h2>
+<ul>{% for r in rows %}<li><a href="/note/{{ r['id'] }}">{{ r['title'] }}</a></li>{% endfor %}</ul>
+<form method="post">Title <input name="title"> Body <input name="body">
+<button>Add note</button></form>
+{% endblock %}
+""",
+    "note.html": """
+{% extends "layout.html" %}
+{% block content %}
+<h2>{{ title }}</h2>
+<p>{{ body }}</p>
+{% endblock %}
+""",
+    "search.html": """
+{% extends "layout.html" %}
+{% block content %}
+<form>Search <input name="q"><button>Go</button></form>
+{% if q %}
+<p>Results for {{ q }}:</p>
+<ul>{% for r in rows %}<li>{{ r['title'] }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}
+""",
+    "admin.html": """
+{% extends "layout.html" %}
+{% block content %}
+<h2>Admin: all users</h2>
+<table border=1>
+{% for u in users %}<tr><td>{{ u['id'] }}</td><td>{{ u['username'] }}</td><td>{{ u['password'] }}</td>
+<td>{{ u['role'] }}</td><td>{{ u['ssn'] }}</td></tr>{% endfor %}
+</table>
+{% endblock %}
+""",
+}
 
-
-def page(body):
-    return render_template_string(PAGE, body=body)
-
+app.jinja_loader = DictLoader(TEMPLATES)
 
 @app.route("/")
 def index():
-    return page("<p>Welcome to SecureNotes.</p>")
+    #My Fix    
+    return render_template("index.html")
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -84,9 +144,8 @@ def register():
         db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?, ?, ?, '')", (u, h, role))
         db.commit()
         return redirect("/login")
-    return page('<form method="post">User <input name="username"> Password '
-                '<input name="password"> <input type="hidden" name="role" value="user">'
-                '<button>Register</button></form>')
+        #My Fix
+    return render_template("register.html")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -104,10 +163,9 @@ def login():
             session["uid"] = user["id"]
             session["role"] = user["role"]
             return redirect("/notes")
-        return page(f"Login failed for {u}. Query was: {query}")
-    return page('<form method="post">User <input name="username"> Password '
-                '<input name="password"> <button>Login</button></form>')
-
+            #My Fix
+        return render_template("login.html", failed=True, username=u, query=query)
+    return render_template("login.html")
 
 @app.route("/logout")
 def logout():
@@ -124,40 +182,33 @@ def notes():
         db.execute("INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
                    (session["uid"], request.form["title"], request.form["body"]))
         db.commit()
+    #My Fix
     rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
-    items = "".join(f"<li><a href='/note/{r['id']}'>{r['title']}</a></li>" for r in rows)
-    form = ('<form method="post">Title <input name="title"> Body <input name="body">'
-            '<button>Add note</button></form>')
-    return page(f"<h2>My notes</h2><ul>{items}</ul>{form}")
-
+    return render_template("notes.html", rows=rows)
 
 @app.route("/note/<int:note_id>")
 def note(note_id):
     if "uid" not in session:
         return redirect("/login")
+    #My Fix
     r = get_db().execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-    return page(f"<h2>{r['title']}</h2><p>{r['body']}</p>")
-
+    return render_template("note.html", title=r["title"], body=r["body"])
 
 @app.route("/search")
 def search():
     q = request.args.get("q", "")
-    results = ""
+    rows = []
     if q:
-        # My fix
         rows = get_db().execute(
+            #My Fix
             "SELECT title FROM notes WHERE title LIKE ?", (f"%{q}%",)).fetchall()
-        results = "".join(f"<li>{r['title']}</li>" for r in rows)
-        results = f"<p>Results for {q}:</p><ul>{results}</ul>"
-    return page('<form>Search <input name="q"><button>Go</button></form>' + results)
+    return render_template("search.html", q=q, rows=rows)
 
-
+#My Fix
 @app.route("/admin")
 def admin():
     users = get_db().execute("SELECT * FROM users").fetchall()
-    rows = "".join(f"<tr><td>{u['id']}</td><td>{u['username']}</td><td>{u['password']}</td>"
-                   f"<td>{u['role']}</td><td>{u['ssn']}</td></tr>" for u in users)
-    return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
+    return render_template("admin.html", users=users)
 
 # My fix
 if __name__ == "__main__":
