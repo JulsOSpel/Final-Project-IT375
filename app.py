@@ -11,7 +11,7 @@ import os
 import re
 import sqlite3
 from cryptography.fernet import Fernet
-from flask import Flask, request, session, redirect, render_template, g
+from flask import Flask, request, session, redirect, render_template, g, abort
 from jinja2 import DictLoader
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -110,12 +110,9 @@ TEMPLATES = {
     "login.html": """
 {% extends "layout.html" %}
 {% block content %}
-{% if failed %}
-Login failed for {{ username }}. Query was: {{ query }}
-{% else %}
+{% if error %}<p>{{ error }}</p>{% endif %}
 <form method="post">User <input name="username"> Password
-<input name="password"> <button>Login</button></form>
-{% endif %}
+<input type="password" name="password"> <button>Login</button></form>
 {% endblock %}
 """,
     "notes.html": """
@@ -144,6 +141,14 @@ Login failed for {{ username }}. Query was: {{ query }}
 <p>Results for {{ q }}:</p>
 <ul>{% for r in rows %}<li>{{ r['title'] }}</li>{% endfor %}</ul>
 {% endif %}
+{% endblock %}
+""",
+    "error.html": """
+{% extends "layout.html" %}
+{% block content %}
+<h2>Error {{ code }}</h2>
+<p>{{ message }}</p>
+<p><a href="/">Return home</a></p>
 {% endblock %}
 """,
     "admin.html": """
@@ -208,10 +213,8 @@ def login():
             session["uid"] = user["id"]
             session["role"] = user["role"]
             return redirect("/notes")
-            #My Fix
-        return render_template("login.html", failed=True, username=u, query=query)
+        return render_template("login.html", error="Invalid username or password."), 401
     return render_template("login.html")
-
 @app.route("/logout")
 def logout():
     session.clear()
@@ -244,6 +247,8 @@ def note(note_id):
         return redirect("/login")
     #My Fix
     r = get_db().execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    if r is None:
+        abort(404)
     return render_template("note.html", title=r["title"], body=r["body"])
 #My Fix
 @app.route("/search")
@@ -264,6 +269,23 @@ def admin():
     rows = get_db().execute("SELECT * FROM users").fetchall()
     users = [dict(u, ssn=mask_ssn(u["ssn"])) for u in rows]
     return render_template("admin.html", users=users)
+#My Fix
+ERROR_MESSAGES = {
+    400: "The request could not be processed.",
+    404: "That page was not found.",
+    405: "That action is not allowed.",
+    500: "Something went wrong. Please try again.",
+}
+
+@app.errorhandler(400)
+@app.errorhandler(404)
+@app.errorhandler(405)
+def client_error(e):
+    return render_template("error.html", code=e.code, message=ERROR_MESSAGES[e.code]), e.code
+
+@app.errorhandler(500)
+def server_error(e):
+    return render_template("error.html", code=500, message=ERROR_MESSAGES[500]), 500
 
 # My fix
 if __name__ == "__main__":
