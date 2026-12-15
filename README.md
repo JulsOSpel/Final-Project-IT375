@@ -1,4 +1,4 @@
-**Track:** B (secure the insecure baseline)
+## **Track:** B (secure the insecure baseline)
 
 SecureNotes is a Python (Flask) application that features two role types: a user and an administrator. This repository starts off from the course baseline intentionally vulnerable to attacks and fixes the identified security weaknesses. Findings and their remedies are described in my report.
 
