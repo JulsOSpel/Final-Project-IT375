@@ -1,8 +1,6 @@
-# IT375 Track B: Insecure Baseline (SecureNotes)
+**Track:** B (secure the insecure baseline)
 
-SecureNotes is a small Python (Flask) notes app with regular users and an admin.
-**It is intentionally insecure.** It contains vulnerabilities from several categories we covered in Weeks 1 to 9.
-Your Track B job is to find them, fix them, and document what you found and fixed in your report.
+SecureNotes is a Python (Flask) application that features two role types: a user and an administrator. This repository starts off from the course baseline intentionally vulnerable to attacks and fixes the identified security weaknesses. Findings and their remedies are described in my report.
 
 > Run this only on your own computer. Do not deploy it, expose it to the internet, or put real data in it.
 
@@ -26,18 +24,13 @@ The database (`securenotes.db`) is created automatically on first run.
 | alice    | password1  | user  |
 
 ## What the app does
+Users created via Register form require username of 3 to 32 alphanumeric symbols (dots, dashes or underscores are allowed) and password with length of 12 to 128 characters.
 
 - Register and log in
 - Add and view your own notes
 - Search note titles
 - Admin page listing all users
 
-## What you must keep in your final version
+## Security scan
 
-Your hardened app still has to meet the Final Project minimum requirements: two user roles, a login flow with hashed and salted passwords, sensitive data protected at rest, at least two pages or endpoints that take user input, server-side input validation, and safe error handling.
-
-## What to hand in
-
-Follow the Final Project document (Modules > Final Week > Final Project). Put your fixed code in your own GitHub repository, and list every vulnerability you found, how you found it, and how you fixed it in your report. Run a SAST or DAST scan (Week 9) and include the results. Do not upload `securenotes.db` or any real secrets to GitHub.
-
-You are not given a list of the vulnerabilities. Finding them is part of the assignment.
+Semgrep (Python and Flask rules) detected 30 findings in the baseline code and 0 in this project version.
