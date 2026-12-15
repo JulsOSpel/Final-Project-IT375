@@ -8,6 +8,7 @@ Your job in Track B: find the problems, fix them, and document what you did.
 """
 # My fix
 import os
+import re
 import sqlite3
 from cryptography.fernet import Fernet
 from flask import Flask, request, session, redirect, render_template, g
@@ -19,6 +20,13 @@ app.secret_key = "secret123"
 DB = "securenotes.db"
 #My Fix
 KEY_FILE = "data.key"
+#My Fix
+USERNAME_RE = re.compile(r"[A-Za-z0-9_.-]{3,32}")
+PASSWORD_MIN = 12
+PASSWORD_MAX = 128
+TITLE_MAX = 100
+BODY_MAX = 5000
+SEARCH_MAX = 100
 def load_data_key():
     key = os.environ.get("SECURENOTES_DATA_KEY")
     if key:
@@ -56,12 +64,13 @@ def close_db(exc):
 
 def init_db():
     db = sqlite3.connect(DB)
+    #My Fix
     db.executescript(
         """
         DROP TABLE IF EXISTS users;
         DROP TABLE IF EXISTS notes;
-        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password TEXT,
-                            role TEXT, ssn TEXT);
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                            password TEXT NOT NULL, role TEXT, ssn TEXT);
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
     )
@@ -92,8 +101,9 @@ TEMPLATES = {
     "register.html": """
 {% extends "layout.html" %}
 {% block content %}
-<form method="post">User <input name="username"> Password
-<input name="password"> <input type="hidden" name="role" value="user">
+{% if error %}<p>{{ error }}</p>{% endif %}
+<form method="post">User <input name="username" value="{{ username }}"> Password
+<input type="password" name="password"> <input type="hidden" name="role" value="user">
 <button>Register</button></form>
 {% endblock %}
 """,
@@ -112,6 +122,7 @@ Login failed for {{ username }}. Query was: {{ query }}
 {% extends "layout.html" %}
 {% block content %}
 <h2>My notes</h2>
+{% if error %}<p>{{ error }}</p>{% endif %}
 <ul>{% for r in rows %}<li><a href="/note/{{ r['id'] }}">{{ r['title'] }}</a></li>{% endfor %}</ul>
 <form method="post">Title <input name="title"> Body <input name="body">
 <button>Add note</button></form>
@@ -127,6 +138,7 @@ Login failed for {{ username }}. Query was: {{ query }}
     "search.html": """
 {% extends "layout.html" %}
 {% block content %}
+{% if error %}<p>{{ error }}</p>{% endif %}
 <form>Search <input name="q"><button>Go</button></form>
 {% if q %}
 <p>Results for {{ q }}:</p>
@@ -153,22 +165,32 @@ def index():
     #My Fix    
     return render_template("index.html")
 
-
+#My Fix 
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        u = request.form["username"]
-        p = request.form["password"]
+        u = request.form.get("username", "").strip()
+        p = request.form.get("password", "")
         role = request.form.get("role", "user")
-        #My Fix
+        error = validate_registration(u, p)
+        if error:
+            return render_template("register.html", error=error, username=u), 400
         h = generate_password_hash(p)
         db = get_db()
-        # My fix
-        db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?, ?, ?, '')", (u, h, role))
-        db.commit()
+        try:
+            db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?, ?, ?, '')", (u, h, role))
+            db.commit()
+        except sqlite3.IntegrityError:
+            return render_template("register.html", error="That username is already taken.", username=u), 400
         return redirect("/login")
-        #My Fix
-    return render_template("register.html")
+    return render_template("register.html", username="")
+
+def validate_registration(username, password):
+    if not USERNAME_RE.fullmatch(username):
+        return "Username must be 3 to 32 characters: letters, numbers, dot, dash or underscore."
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        return f"Password must be {PASSWORD_MIN} to {PASSWORD_MAX} characters."
+    return None
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -195,19 +217,26 @@ def logout():
     session.clear()
     return redirect("/")
 
-
+#My fix
 @app.route("/notes", methods=["GET", "POST"])
 def notes():
     if "uid" not in session:
         return redirect("/login")
     db = get_db()
+    error = None
     if request.method == "POST":
-        db.execute("INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
-                   (session["uid"], request.form["title"], request.form["body"]))
-        db.commit()
-    #My Fix
+        title = request.form.get("title", "").strip()
+        body = request.form.get("body", "").strip()
+        if not 1 <= len(title) <= TITLE_MAX:
+            error = f"Title must be 1 to {TITLE_MAX} characters."
+        elif not 1 <= len(body) <= BODY_MAX:
+            error = f"Body must be 1 to {BODY_MAX} characters."
+        else:
+            db.execute("INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
+                       (session["uid"], title, body))
+            db.commit()
     rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
-    return render_template("notes.html", rows=rows)
+    return render_template("notes.html", rows=rows, error=error), 400 if error else 200
 
 @app.route("/note/<int:note_id>")
 def note(note_id):
@@ -216,14 +245,16 @@ def note(note_id):
     #My Fix
     r = get_db().execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
     return render_template("note.html", title=r["title"], body=r["body"])
-
+#My Fix
 @app.route("/search")
 def search():
-    q = request.args.get("q", "")
+    q = request.args.get("q", "").strip()
     rows = []
+    if len(q) > SEARCH_MAX:
+        return render_template("search.html", q="", rows=[],
+                               error=f"Search text must be at most {SEARCH_MAX} characters."), 400
     if q:
         rows = get_db().execute(
-            #My Fix
             "SELECT title FROM notes WHERE title LIKE ?", (f"%{q}%",)).fetchall()
     return render_template("search.html", q=q, rows=rows)
 
