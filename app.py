@@ -7,7 +7,9 @@ Run it only on your own computer (localhost). Never deploy it or put real data i
 Your job in Track B: find the problems, fix them, and document what you did.
 """
 # My fix
+import os
 import sqlite3
+from cryptography.fernet import Fernet
 from flask import Flask, request, session, redirect, render_template, g
 from jinja2 import DictLoader
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -15,7 +17,28 @@ from werkzeug.security import check_password_hash, generate_password_hash
 app = Flask(__name__)
 app.secret_key = "secret123"
 DB = "securenotes.db"
+#My Fix
+KEY_FILE = "data.key"
+def load_data_key():
+    key = os.environ.get("SECURENOTES_DATA_KEY")
+    if key:
+        return key.encode()
+    if not os.path.exists(KEY_FILE):
+        with open(KEY_FILE, "wb") as f:
+            f.write(Fernet.generate_key())
+        os.chmod(KEY_FILE, 0o600)
+    with open(KEY_FILE, "rb") as f:
+        return f.read().strip()
 
+fernet = Fernet(load_data_key())
+
+def encrypt_ssn(ssn):
+    return fernet.encrypt(ssn.encode()).decode()
+
+def mask_ssn(token):
+    if not token:
+        return ""
+    return "***-**-" + fernet.decrypt(token.encode()).decode()[-4:]
 
 def get_db():
     if "db" not in g:
@@ -43,9 +66,9 @@ def init_db():
         """
     )
     db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("admin", generate_password_hash("admin123"), "admin", "000-00-0001"))
+               ("admin", generate_password_hash("admin123"), "admin", encrypt_ssn("000-00-0001")))
     db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("alice", generate_password_hash("password1"), "user", "000-00-0002"))
+               ("alice", generate_password_hash("password1"), "user", encrypt_ssn("000-00-0002")))
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (2, 'Welcome', 'My first note')")
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (1, 'Admin only', 'Backup code: 7731')")
     db.commit()
@@ -207,7 +230,8 @@ def search():
 #My Fix
 @app.route("/admin")
 def admin():
-    users = get_db().execute("SELECT * FROM users").fetchall()
+    rows = get_db().execute("SELECT * FROM users").fetchall()
+    users = [dict(u, ssn=mask_ssn(u["ssn"])) for u in rows]
     return render_template("admin.html", users=users)
 
 # My fix
